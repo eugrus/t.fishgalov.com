@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        body { 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            height: 100vh; 
+            margin: 0; 
+            background-color: #f0f0f0; 
+        }
+        #game-container { 
+            position: relative; 
+        }
+        canvas { 
+            border: 2px solid #333; 
+            background-color: #000; 
+        }
+        #score { 
+            position: absolute; 
+            top: 10px; 
+            right: -100px; 
+            color: #333; 
+            font-family: Arial; 
+        }
+        #game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: red;
+            font-size: 24px;
+            font-family: Arial;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="t" width="200" height="400"></canvas>
+        <div id="score">Score: 0</div>
+        <div id="game-over">Game Over!</div>
+    </div>
+
+<script>
+const canvas = document.getElementById('t');
+const ctx = canvas.getContext('2d');
+const scoreElement = document.getElementById('score');
+const gameOverElement = document.getElementById('game-over');
+
+const BLOCK_SIZE = 20;
+const WIDTH = 10;
+const HEIGHT = 20;
+let score = 0;
+let gameOver = false;
+
+const SHAPES = [
+    [[1,1,1,1]],                // I
+    [[1,1], [1,1]],             // O
+    [[0,1,0], [1,1,1]],         // T
+    [[1,0], [1,0], [1,1]],      // L
+    [[0,1], [0,1], [1,1]],      // J
+    [[1,0], [1,1], [0,1]],      // S
+    [[0,1], [1,1], [1,0]]       // Z
+];
+
+let field = Array(HEIGHT).fill().map(() => Array(WIDTH).fill(0));
+let currentShape = null;
+let nextShape = null;
+let lastUpdate = Date.now();
+let fallInterval = 800;
+
+function createNewShape() {
+    const index = Math.floor(Math.random() * SHAPES.length);
+    const shape = SHAPES[index];
+    return {
+        shape: shape,
+        x: Math.floor((WIDTH - shape[0].length) / 2),
+        y: 0
+    };
+}
+
+function testCollision(shape, x, y) {
+    for (let i = 0; i < shape.shape.length; i++) {
+        for (let j = 0; j < shape.shape[i].length; j++) {
+            if (shape.shape[i][j]) {
+                const fieldX = x + j;
+                const fieldY = y + i;
+                if (fieldX < 0 || fieldX >= WIDTH || fieldY >= HEIGHT) return true;
+                if (fieldY >= 0 && field[fieldY][fieldX]) return true;
+            }
+        }
+    }
+    return false;
+}
+
+function rotateShape(shape) {
+    const newShape = [];
+    const rows = shape.shape.length;
+    const cols = shape.shape[0].length;
+
+    for (let i = 0; i < cols; i++) {
+        newShape.push([]);
+        for (let j = rows - 1; j >= 0; j--) {
+            newShape[i].push(shape.shape[j][i]);
+        }
+    }
+
+    return { ...shape, shape: newShape };
+}
+
+function draw() {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Draw field
+    for (let y = 0; y < HEIGHT; y++) {
+        for (let x = 0; x < WIDTH; x++) {
+            if (field[y][x]) {
+                ctx.fillStyle = '#fff';
+                ctx.fillRect(x * BLOCK_SIZE, y * BLOCK_SIZE, BLOCK_SIZE-1, BLOCK_SIZE-1);
+            }
+        }
+    }
+
+    // Draw current shape
+    if (currentShape) {
+        ctx.fillStyle = '#fff';
+        currentShape.shape.forEach((row, i) => {
+            row.forEach((cell, j) => {
+                if (cell) {
+                    ctx.fillRect(
+                        (currentShape.x + j) * BLOCK_SIZE,
+                        (currentShape.y + i) * BLOCK_SIZE,
+                        BLOCK_SIZE-1,
+                        BLOCK_SIZE-1
+                    );
+                }
+            });
+        });
+    }
+}
+
+function update() {
+    const now = Date.now();
+    if (now - lastUpdate >= fallInterval) {
+        if (!testCollision(currentShape, currentShape.x, currentShape.y + 1)) {
+            currentShape.y++;
+        } else {
+            // Lock shape
+            currentShape.shape.forEach((row, i) => {
+                row.forEach((cell, j) => {
+                    if (cell) {
+                        const y = currentShape.y + i;
+                        const x = currentShape.x + j;
+                        if (y < 0) gameOver = true;
+                        field[y][x] = 1;
+                    }
+                });
+            });
+
+            // Check lines
+            let lines = 0;
+            for (let y = HEIGHT - 1; y >= 0; y--) {
+                if (field[y].every(cell => cell)) {
+                    field.splice(y, 1);
+                    field.unshift(Array(WIDTH).fill(0));
+                    lines++;
+                    y++;
+                }
+            }
+
+            // Update score
+            score += [0, 40, 100, 300, 1200][lines];
+            scoreElement.textContent = `Score: ${score}`;
+
+            // New shape
+            currentShape = createNewShape();
+            if (testCollision(currentShape, currentShape.x, currentShape.y)) {
+                gameOver = true;
+                gameOverElement.style.display = 'block';
+            }
+        }
+        lastUpdate = now;
+        fallInterval = 800;
+    }
+
+    draw();
+    if (!gameOver) requestAnimationFrame(update);
+}
+
+document.addEventListener('keydown', (e) => {
+    if (gameOver) return;
+
+    switch(e.keyCode) {
+        case 37: // Left
+            if (!testCollision(currentShape, currentShape.x - 1, currentShape.y)) {
+                currentShape.x--;
+            }
+            break;
+        case 39: // Right
+            if (!testCollision(currentShape, currentShape.x + 1, currentShape.y)) {
+                currentShape.x++;
+            }
+            break;
+        case 38: // Up (rotate)
+            const rotated = rotateShape(currentShape);
+            if (!testCollision(rotated, rotated.x, rotated.y)) {
+                currentShape = rotated;
+            }
+            break;
+        case 40: // Down (speed up)
+            fallInterval = 50;
+            break;
+    }
+});
+
+document.addEventListener('keyup', (e) => {
+    if (e.keyCode === 40) {
+        fallInterval = 800;
+    }
+});
+
+// Start game
+currentShape = createNewShape();
+update();
+</script>
+</body>
+</html>
